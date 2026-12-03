@@ -62,10 +62,10 @@ func (a *Api) StopTaskHandler(w http.ResponseWriter, r *http.Request) {
 		State:     task.Completed,
 		Timestamp: time.Now(),
 	}
-	// we need to make a copy so we are not modifying the task in the datastore
-	taskCopy := taskToStop.(*task.Task)
-	//taskCopy.State = task.Completed
-	te.Task = *taskCopy
+	// Copy the struct value so we do not mutate the task stored in the datastore.
+	taskCopy := *taskToStop.(*task.Task)
+	taskCopy.State = task.Completed
+	te.Task = taskCopy
 	a.Manager.AddTask(te)
 
 	log.Printf("Added task event %v to stop task %v\n", te.ID, taskCopy.ID)

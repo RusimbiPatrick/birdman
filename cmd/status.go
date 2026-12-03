@@ -30,12 +30,16 @@ The status command allows a user to get the status of tasks from the Cube manage
 		manager, _ := cmd.Flags().GetString("manager")
 
 		url := fmt.Sprintf("http://%s/tasks", manager)
-		resp, _ := http.Get(url)
-		body, err := io.ReadAll(resp.Body)
+		resp, err := http.Get(url)
 		if err != nil {
-			log.Fatal(err)
+			log.Fatalf("Error connecting to manager %s: %v", manager, err)
 		}
 		defer resp.Body.Close()
+
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			log.Fatalf("Error reading response body: %v", err)
+		}
 
 		var tasks []*task.Task
 		err = json.Unmarshal(body, &tasks)
