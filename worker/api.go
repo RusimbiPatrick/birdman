@@ -2,6 +2,7 @@ package worker
 
 import (
 	"fmt"
+	"log"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -36,5 +37,9 @@ func (a *Api) initRouter() {
 
 func (a *Api) Start() {
 	a.initRouter()
-	http.ListenAndServe(fmt.Sprintf("%s:%d", a.Address, a.Port), a.Router)
+	addr := fmt.Sprintf("%s:%d", a.Address, a.Port)
+	log.Printf("Starting worker API on http://%s", addr)
+	if err := http.ListenAndServe(addr, a.Router); err != nil {
+		log.Fatalf("ListenAndServe: %v", err)
+	}
 }
