@@ -1,6 +1,6 @@
 package task
 
-import "log"
+import "fmt"
 
 type State int
 
@@ -12,8 +12,19 @@ const (
 	Failed
 )
 
-func (s State) String() []string {
-	return []string{"Pending", "Scheduled", "Running", "Completed", "Failed"}
+var stateNames = []string{
+	"Pending",
+	"Scheduled",
+	"Running",
+	"Completed",
+	"Failed",
+}
+
+func (s State) String() string {
+	if s < 0 || int(s) >= len(stateNames) {
+		return fmt.Sprintf("State(%d)", int(s))
+	}
+	return stateNames[s]
 }
 
 var stateTransitionMap = map[State][]State{
@@ -34,6 +45,5 @@ func Contains(states []State, state State) bool {
 }
 
 func ValidStateTransition(src State, dst State) bool {
-	log.Printf("attempting to transition from %#v to %#v\n", src, dst)
 	return Contains(stateTransitionMap[src], dst)
 }

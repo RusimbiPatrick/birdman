@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"text/tabwriter"
@@ -27,11 +28,21 @@ The node command allows a user to get the information about the nodes in the clu
 		manager, _ := cmd.Flags().GetString("manager")
 
 		url := fmt.Sprintf("http://%s/nodes", manager)
-		resp, _ := http.Get(url)
+		resp, err := http.Get(url)
+		if err != nil {
+			log.Fatalf("Error connecting to manager %s: %v", manager, err)
+		}
 		defer resp.Body.Close()
-		body, _ := io.ReadAll(resp.Body)
+
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			log.Fatalf("Error reading response body: %v", err)
+		}
+
 		var nodes []*node.Node
-		json.Unmarshal(body, &nodes)
+		if err := json.Unmarshal(body, &nodes); err != nil {
+			log.Fatalf("Error unmarshaling nodes: %v", err)
+		}
 		w := tabwriter.NewWriter(os.Stdout, 0, 0, 5, ' ', tabwriter.TabIndent)
 		fmt.Fprintln(w, "NAME\tMEMORY (MiB)\tDISK (GiB)\tROLE\tTASKS\t")
 		for _, node := range nodes {
