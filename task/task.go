@@ -18,22 +18,22 @@ import (
 )
 
 type Task struct {
-    ID            uuid.UUID
-    ContainerID   string
-    Name          string
-    State         State
-    Image         string
-    Cpu           float64
-    Memory        int64
-    Disk          int64
-    ExposedPorts  nat.PortSet
-    PortBindings  map[string]string
-    RestartPolicy string
-    StartTime     time.Time
-    FinishTime    time.Time
-    HostPorts     map[string]string // Example: {"8080/tcp": "127.0.0.1:8080"}
-    RestartCount  int                // Number of times the task has been restarted
-    HealthCheck   string             // Health check endpoint (e.g., "/health")
+	ID            uuid.UUID
+	ContainerID   string
+	Name          string
+	State         State
+	Image         string
+	Cpu           float64
+	Memory        int64
+	Disk          int64
+	ExposedPorts  nat.PortSet
+	PortBindings  map[string]string
+	RestartPolicy string
+	StartTime     time.Time
+	FinishTime    time.Time
+	HostPorts     map[string]string // Example: {"8080/tcp": "127.0.0.1:8080"}
+	RestartCount  int               // Number of times the task has been restarted
+	HealthCheck   string            // Health check endpoint (e.g., "/health")
 }
 
 type TaskEvent struct {
@@ -120,13 +120,13 @@ type NetworkSettings struct {
 
 // ContainerInspect is a subset of the docker container inspect output.
 type ContainerInspect struct {
-	State          ContainerState
+	State           ContainerState
 	NetworkSettings NetworkSettings
 }
 
 // DockerInspectResponse is the result of inspecting a container.
 type DockerInspectResponse struct {
-	Error    error
+	Error     error
 	Container *ContainerInspect
 }
 

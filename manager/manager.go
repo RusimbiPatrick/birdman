@@ -1,12 +1,12 @@
 package manager
 
 import (
-	"bytes"
 	"birdman/node"
 	"birdman/scheduler"
 	"birdman/store"
 	"birdman/task"
 	"birdman/worker"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-//	"github.com/docker/go-connections/nat"
+	//	"github.com/docker/go-connections/nat"
 	"github.com/golang-collections/collections/queue"
 	"github.com/google/uuid"
 )

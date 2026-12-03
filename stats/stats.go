@@ -7,11 +7,11 @@ import (
 )
 
 type Stats struct {
-    MemStats  *linux.MemInfo // Memory statistics
-    DiskStats *linux.Disk    // Disk statistics
-    CpuStats  *linux.CPUStat // CPU statistics
-    LoadStats *linux.LoadAvg // Load average statistics
-    TaskCount int            // Number of tasks
+	MemStats  *linux.MemInfo // Memory statistics
+	DiskStats *linux.Disk    // Disk statistics
+	CpuStats  *linux.CPUStat // CPU statistics
+	LoadStats *linux.LoadAvg // Load average statistics
+	TaskCount int            // Number of tasks
 }
 
 func (s *Stats) MemUsedKb() uint64 {
@@ -107,4 +107,3 @@ func GetLoadAvg() *linux.LoadAvg {
 
 	return loadavg
 }
-

@@ -30,8 +30,9 @@ func HTTPWithRetry(f func(string) (*http.Response, error), url string) (*http.Re
 
 // CreateTestServer creates a mock HTTP server for testing.
 func CreateTestServer(handler http.Handler) *httptest.Server {
-    return httptest.NewServer(handler)
+	return httptest.NewServer(handler)
 }
+
 // GetStats creates a mock stats object for testing.
 func GetStats(diskTotal, diskFree, memTotal, memAvailable uint64, user, nice, sys, idle, iowait, irq, softirq, steal, guest, guestNice uint64) *stats.Stats {
 	return &stats.Stats{
@@ -61,7 +62,7 @@ func GetStats(diskTotal, diskFree, memTotal, memAvailable uint64, user, nice, sy
 
 // NewStatsHandler creates a handler for serving stats.
 func NewStatsHandler(stats *stats.Stats) http.Handler {
-    return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-        json.NewEncoder(w).Encode(stats)
-    })
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(stats)
+	})
 }
