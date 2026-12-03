@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/ioutil"
+	"io"
 	"log"
 	"net/http"
 )
@@ -44,14 +44,20 @@ func (n *Node) GetStats() (*stats.Stats, error) {
 		return nil, errors.New(msg)
 	}
 
-	if resp.StatusCode != 200 {
-		msg := fmt.Sprintf("Error retrieving stats from %v: %v", n.Api, err)
+	if resp.StatusCode != http.StatusOK {
+		msg := fmt.Sprintf("Error retrieving stats from %v: status %d", n.Api, resp.StatusCode)
 		log.Println(msg)
+		resp.Body.Close()
 		return nil, errors.New(msg)
 	}
 
 	defer resp.Body.Close()
-	body, _ := ioutil.ReadAll(resp.Body)
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		msg := fmt.Sprintf("Error reading stats body from %v: %v", n.Api, err)
+		log.Println(msg)
+		return nil, errors.New(msg)
+	}
 	var stats stats.Stats
 	err = json.Unmarshal(body, &stats)
 	if err != nil {
