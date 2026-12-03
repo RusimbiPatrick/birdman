@@ -3,6 +3,7 @@ package utils
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"time"
@@ -12,20 +13,30 @@ import (
 	"github.com/c9s/goprocinfo/linux"
 )
 
+// HTTPWithRetry calls f with exponential backoff, bounding the total
+// retry window so a persistent failure does not block forever.
 func HTTPWithRetry(f func(string) (*http.Response, error), url string) (*http.Response, error) {
-	count := 10
+	const maxAttempts = 10
 	var resp *http.Response
 	var err error
-	for i := 0; i < count; i++ {
+	backoff := 500 * time.Millisecond
+	deadline := time.Now().Add(60 * time.Second)
+	for i := 0; i < maxAttempts; i++ {
+		if time.Now().After(deadline) {
+			return resp, fmt.Errorf("exceeded retry deadline for %s: %w", url, err)
+		}
 		resp, err = f(url)
-		if err != nil {
-			fmt.Printf("Error calling url %v\n", url)
-			time.Sleep(5 * time.Second)
-		} else {
-			break
+		if err == nil {
+			return resp, nil
+		}
+		log.Printf("Error calling url %s (attempt %d/%d): %v", url, i+1, maxAttempts, err)
+		time.Sleep(backoff)
+		backoff *= 2
+		if backoff > 30*time.Second {
+			backoff = 30 * time.Second
 		}
 	}
-	return resp, err
+	return resp, fmt.Errorf("request to %s failed after %d attempts: %w", url, maxAttempts, err)
 }
 
 // CreateTestServer creates a mock HTTP server for testing.
@@ -61,8 +72,9 @@ func GetStats(diskTotal, diskFree, memTotal, memAvailable uint64, user, nice, sy
 }
 
 // NewStatsHandler creates a handler for serving stats.
-func NewStatsHandler(stats *stats.Stats) http.Handler {
+func NewStatsHandler(st *stats.Stats) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(stats)
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(st)
 	})
 }
