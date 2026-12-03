@@ -19,7 +19,10 @@ func (s *Stats) MemUsedKb() uint64 {
 }
 
 func (s *Stats) MemUsedPercent() uint64 {
-	return s.MemStats.MemAvailable / s.MemStats.MemTotal
+	if s.MemStats == nil || s.MemStats.MemTotal == 0 {
+		return 0
+	}
+	return (s.MemStats.MemTotal - s.MemStats.MemAvailable) * 100 / s.MemStats.MemTotal
 }
 
 func (s *Stats) MemAvailableKb() uint64 {
