@@ -1,12 +1,15 @@
 package utils
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"time"
+
 	"birdman/stats"
-    "net/http/httptest"
-    "encoding/json"
+
+	"github.com/c9s/goprocinfo/linux"
 )
 
 func HTTPWithRetry(f func(string) (*http.Response, error), url string) (*http.Response, error) {
@@ -30,25 +33,30 @@ func CreateTestServer(handler http.Handler) *httptest.Server {
     return httptest.NewServer(handler)
 }
 // GetStats creates a mock stats object for testing.
-func GetStats(diskTotal, diskFree, memTotal, memUsed int, user, nice, sys, idle, iowait, irq, softirq, steal, guest, guestNice uint64) *stats.Stats {
-    return &stats.Stats{
-        DiskTotal: diskTotal,
-        DiskFree:  diskFree,
-        MemTotal:  memTotal,
-        MemUsed:   memUsed, // Corrected field name
-        CpuStats: stats.CPU{ // Corrected type name
-            User:      user,
-            Nice:      nice,
-            System:    sys,
-            Idle:      idle,
-            IOWait:    iowait,
-            IRQ:       irq,
-            SoftIRQ:   softirq,
-            Steal:     steal,
-            Guest:     guest,
-            GuestNice: guestNice,
-        },
-    }
+func GetStats(diskTotal, diskFree, memTotal, memAvailable uint64, user, nice, sys, idle, iowait, irq, softirq, steal, guest, guestNice uint64) *stats.Stats {
+	return &stats.Stats{
+		MemStats: &linux.MemInfo{
+			MemTotal:     memTotal,
+			MemAvailable: memAvailable,
+		},
+		DiskStats: &linux.Disk{
+			All:  diskTotal,
+			Free: diskFree,
+			Used: diskTotal - diskFree,
+		},
+		CpuStats: &linux.CPUStat{
+			User:      user,
+			Nice:      nice,
+			System:    sys,
+			Idle:      idle,
+			IOWait:    iowait,
+			IRQ:       irq,
+			SoftIRQ:   softirq,
+			Steal:     steal,
+			Guest:     guest,
+			GuestNice: guestNice,
+		},
+	}
 }
 
 // NewStatsHandler creates a handler for serving stats.

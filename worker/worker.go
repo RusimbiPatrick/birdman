@@ -161,10 +161,7 @@ func (w *Worker) StopTask(t task.Task) task.DockerResult {
 	stopResult := d.Stop(t.ContainerID)
 	if stopResult.Error != nil {
 		log.Printf("%v\n", stopResult.Error)
-	}
-	removeResult := d.Remove(t.ContainerID)
-	if removeResult.Error != nil {
-		log.Printf("%v\n", removeResult.Error)
+		return stopResult
 	}
 
 	t.FinishTime = time.Now().UTC()
@@ -172,7 +169,7 @@ func (w *Worker) StopTask(t task.Task) task.DockerResult {
 	w.Db.Put(t.ID.String(), &t)
 	log.Printf("Stopped and removed container %v for task %v\n", t.ContainerID, t.ID)
 
-	return removeResult
+	return stopResult
 }
 
 func (w *Worker) InspectTask(t task.Task) task.DockerInspectResponse {
@@ -221,7 +218,13 @@ func (w *Worker) updateTasks() {
 			}
 
 			// task is running, update exposed ports
-			t.HostPorts = resp.Container.NetworkSettings.NetworkSettingsBase.Ports
+			hostPorts := make(map[string]string)
+			for port, bindings := range resp.Container.NetworkSettings.NetworkSettingsBase.Ports {
+				for _, binding := range bindings {
+					hostPorts[string(port)] = binding.HostIP + ":" + binding.HostPort
+				}
+			}
+			t.HostPorts = hostPorts
 			w.Db.Put(t.ID.String(), t)
 		}
 	}

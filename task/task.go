@@ -103,6 +103,33 @@ type DockerResult struct {
 	Result      string
 }
 
+// ContainerState describes the runtime state of a container.
+type ContainerState struct {
+	Status string
+}
+
+// NetworkSettingsBase describes port bindings for a container.
+type NetworkSettingsBase struct {
+	Ports nat.PortMap
+}
+
+// NetworkSettings describes the network settings of a container.
+type NetworkSettings struct {
+	NetworkSettingsBase NetworkSettingsBase
+}
+
+// ContainerInspect is a subset of the docker container inspect output.
+type ContainerInspect struct {
+	State          ContainerState
+	NetworkSettings NetworkSettings
+}
+
+// DockerInspectResponse is the result of inspecting a container.
+type DockerInspectResponse struct {
+	Error    error
+	Container *ContainerInspect
+}
+
 func (d *Docker) Run() DockerResult {
 	ctx := context.Background()
 	reader, err := d.Client.ImagePull(ctx, d.Config.Image, types.ImagePullOptions{})
@@ -174,4 +201,26 @@ func (d *Docker) Stop(id string) DockerResult {
 	}
 
 	return DockerResult{Action: "stop", Result: "success", Error: nil}
+}
+
+func (d *Docker) Inspect(id string) DockerInspectResponse {
+	ctx := context.Background()
+	containerJSON, err := d.Client.ContainerInspect(ctx, id)
+	if err != nil {
+		log.Printf("Error inspecting container %s: %v\n", id, err)
+		return DockerInspectResponse{Error: err}
+	}
+
+	return DockerInspectResponse{
+		Container: &ContainerInspect{
+			State: ContainerState{
+				Status: containerJSON.State.Status,
+			},
+			NetworkSettings: NetworkSettings{
+				NetworkSettingsBase: NetworkSettingsBase{
+					Ports: containerJSON.NetworkSettings.Ports,
+				},
+			},
+		},
+	}
 }
