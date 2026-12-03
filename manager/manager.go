@@ -80,10 +80,6 @@ func New(workers []string, schedulerType string, dbType string) *Manager {
 		log.Fatalf("unable to create task store: %v", err)
 	}
 
-	if err != nil {
-		log.Fatalf("unable to create task event store: %v", err)
-	}
-
 	m.TaskDb = ts
 	m.EventDb = es
 	return &m
@@ -256,7 +252,8 @@ func (m *Manager) restartTask(t *task.Task) {
 
 func getHostPort(ports map[string]string) *string {
 	for _, hostPort := range ports {
-		return &hostPort
+		port := hostPort
+		return &port
 	}
 	return nil
 }
@@ -326,7 +323,11 @@ func (m *Manager) stopTask(worker string, taskID string) {
 func (m *Manager) SendWork() {
 	if m.Pending.Len() > 0 {
 		e := m.Pending.Dequeue()
-		te := e.(task.TaskEvent)
+		te, ok := e.(task.TaskEvent)
+		if !ok {
+			log.Printf("dequeued item is not a task.TaskEvent: %T", e)
+			return
+		}
 		err := m.EventDb.Put(te.ID.String(), &te)
 		if err != nil {
 			log.Printf("error attempting to store task event %s: %s", te.ID.String(), err)
@@ -416,7 +417,12 @@ func (m *Manager) GetTasks() []*task.Task {
 		return nil
 	}
 
-	return taskList.([]*task.Task)
+	tasks, ok := taskList.([]*task.Task)
+	if !ok {
+		log.Printf("unexpected task list type %T", taskList)
+		return nil
+	}
+	return tasks
 }
 
 func (m *Manager) AddTask(te task.TaskEvent) {

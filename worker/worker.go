@@ -51,7 +51,12 @@ func (w *Worker) GetTasks() []*task.Task {
 		return nil
 	}
 
-	return taskList.([]*task.Task)
+	tasks, ok := taskList.([]*task.Task)
+	if !ok {
+		log.Printf("unexpected task list type %T", taskList)
+		return nil
+	}
+	return tasks
 }
 
 func (w *Worker) CollectStats() {
@@ -90,7 +95,11 @@ func (w *Worker) runTask() task.DockerResult {
 		return task.DockerResult{Error: nil}
 	}
 
-	taskQueued := t.(task.Task)
+	taskQueued, ok := t.(task.Task)
+	if !ok {
+		log.Println("[worker] dequeued item is not a task.Task")
+		return task.DockerResult{Error: errors.New("invalid task type in queue")}
+	}
 	fmt.Printf("[worker] Found task in queue: %v:\n", taskQueued)
 
 	err := w.Db.Put(taskQueued.ID.String(), &taskQueued)
@@ -211,7 +220,12 @@ func (w *Worker) updateTasks() {
 		log.Printf("error getting list of tasks: %v", err)
 		return
 	}
-	for _, t := range tasks.([]*task.Task) {
+	taskSlice, ok := tasks.([]*task.Task)
+	if !ok {
+		log.Printf("unexpected task list type %T", tasks)
+		return
+	}
+	for _, t := range taskSlice {
 		if t.State == task.Running {
 			resp := w.InspectTask(*t)
 			if resp.Error != nil {
