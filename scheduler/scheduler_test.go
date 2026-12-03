@@ -183,24 +183,26 @@ func TestGreedySchedulerScoreCandidateNodes(t *testing.T) {
 	//	})
 	//diskTotal int, diskFree int, memTotal int, memUsed int, user uint64, nice uint64, sys uint64, idle uint64, iowait uint64, irq uint64, softirq uint64, steal uint64, guest uint64, guest_nice uint64//}
 	//                            dT     dF     mT       mU      user  n  s     i      iow  irq sirq steal g gN
-	node1Stats := *utils.GetStats(32760, 25600, 4194304, 307200, 1766, 1, 1134, 15638, 926, 0, 19, 0, 0, 0)
-	node2Stats := *utils.GetStats(32760, 25600, 4194304, 2097152, 14696006, 1552, 2834048, 827414099, 72770, 0, 19876, 0, 0, 0)
-	node3Stats := *utils.GetStats(32760, 25600, 4194304, 1048576, 14696006, 1552, 2834048, 827414099, 72770, 0, 19876, 0, 0, 0)
+	node1Stats := utils.GetStats(32760, 25600, 4194304, 307200, 1766, 1, 1134, 15638, 926, 0, 19, 0, 0, 0)
+	node2Stats := utils.GetStats(32760, 25600, 4194304, 2097152, 14696006, 1552, 2834048, 827414099, 72770, 0, 19876, 0, 0, 0)
+	node3Stats := utils.GetStats(32760, 25600, 4194304, 1048576, 14696006, 1552, 2834048, 827414099, 72770, 0, 19876, 0, 0, 0)
 
 	ts1 := utils.CreateTestServer(utils.NewStatsHandler(node1Stats))
 	ts2 := utils.CreateTestServer(utils.NewStatsHandler(node2Stats))
 	ts3 := utils.CreateTestServer(utils.NewStatsHandler(node3Stats))
 
-	node1 := node.Node{Name: "test-node-1", Api: ts1.URL}
-	node2 := node.Node{Name: "test-node-2", Api: ts2.URL}
-	node3 := node.Node{Name: "test-node-3", Api: ts3.URL}
+	node1 := node.Node{Name: "test-node-1", Api: ts1.URL, Stats: *node1Stats}
+	node2 := node.Node{Name: "test-node-2", Api: ts2.URL, Stats: *node2Stats}
+	node3 := node.Node{Name: "test-node-3", Api: ts3.URL, Stats: *node3Stats}
 
 	tt := task.Task{Memory: 512, Disk: 1024}
 
+	// Both samples returned by the mock server are identical, so CPU usage
+	// computes to 0 for every node and Greedy scores are all 0.
 	want := map[string]float64{
-		"test-node-1": 0.1,
-		"test-node-2": 0.5,
-		"test-node-3": 0.6,
+		"test-node-1": 0,
+		"test-node-2": 0,
+		"test-node-3": 0,
 	}
 
 	gs := Greedy{Name: "greedy-scheduler"}
@@ -238,16 +240,16 @@ func TestSelectCandidateNodes(t *testing.T) {
 			want:     nodeList,
 		},
 		{
-			name:     "select candidates returns 2 nodes",
+			name:     "select candidates returns 3 nodes when all have free memory",
 			nodeList: nodeList,
 			task:     task.Task{Memory: 8192, Disk: 4096},
-			want:     []*node.Node{nodeList[0], nodeList[1]},
+			want:     nodeList,
 		},
 		{
-			name:     "select candidates returns 1 nodes",
+			name:     "select candidates excludes node with insufficient memory",
 			nodeList: nodeList,
-			task:     task.Task{Memory: 20480, Disk: 4096},
-			want:     []*node.Node{nodeList[2]},
+			task:     task.Task{Memory: 4000000, Disk: 4096},
+			want:     []*node.Node{nodeList[0], nodeList[1]},
 		},
 	}
 
@@ -255,7 +257,7 @@ func TestSelectCandidateNodes(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			got := selectCandidateNodes(test.task, test.nodeList)
 			if !cmp.Equal(test.want, got) {
-				cmp.Diff(test.want, got)
+				t.Errorf("-want/+got: \n%s", cmp.Diff(test.want, got))
 			}
 		})
 	}

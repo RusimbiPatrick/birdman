@@ -131,19 +131,33 @@ func (e *Epvm) Score(t task.Task, nodes []*node.Node) map[string]float64 {
 	maxJobs := 4.0
 
 	for _, node := range nodes {
+		// Guard against nodes with no memory reported (avoids divide-by-zero).
+		if node.Memory == 0 {
+			log.Printf("node %s reports zero memory, skipping", node.Name)
+			continue
+		}
+
 		cpuUsage, err := calculateCpuUsage(node)
 		if err != nil {
 			log.Printf("error calculating CPU usage for node %s, skipping: %v", node.Name, err)
 			continue
 		}
-		cpuLoad := calculateLoad(*cpuUsage, math.Pow(2, 0.8))
+		cpuCapacity := math.Pow(2, 0.8)
+		cpuLoad := calculateLoad(*cpuUsage, cpuCapacity)
 
 		memoryAllocated := float64(node.Stats.MemUsedKb()) + float64(node.MemoryAllocated)
 		memoryPercentAllocated := memoryAllocated / float64(node.Memory)
 
-		newMemPercent := (calculateLoad(memoryAllocated+float64(t.Memory/1000), float64(node.Memory)))
-		memCost := math.Pow(LIEB, newMemPercent) + math.Pow(LIEB, (float64(node.TaskCount+1))/maxJobs) - math.Pow(LIEB, memoryPercentAllocated) - math.Pow(LIEB, float64(node.TaskCount)/float64(maxJobs))
-		cpuCost := math.Pow(LIEB, cpuLoad) + math.Pow(LIEB, (float64(node.TaskCount+1))/maxJobs) - math.Pow(LIEB, cpuLoad) - math.Pow(LIEB, float64(node.TaskCount)/float64(maxJobs))
+		newMemPercent := calculateLoad(memoryAllocated+float64(t.Memory/1000), float64(node.Memory))
+		memCost := (math.Pow(LIEB, newMemPercent) - math.Pow(LIEB, memoryPercentAllocated)) +
+			(math.Pow(LIEB, (float64(node.TaskCount+1))/maxJobs) - math.Pow(LIEB, float64(node.TaskCount)/float64(maxJobs)))
+
+		// Marginal CPU cost of placing one more task on this node. The CPU load
+		// rises by one job's share of capacity; the self-cancelling terms from the
+		// original formula have been removed so CPU actually influences the score.
+		newCpuLoad := calculateLoad(*cpuUsage+1.0/maxJobs, cpuCapacity)
+		cpuCost := (math.Pow(LIEB, newCpuLoad) - math.Pow(LIEB, cpuLoad)) +
+			(math.Pow(LIEB, (float64(node.TaskCount+1))/maxJobs) - math.Pow(LIEB, float64(node.TaskCount)/float64(maxJobs)))
 
 		nodeScores[node.Name] = memCost + cpuCost
 	}
@@ -170,12 +184,15 @@ func (e *Epvm) Pick(scores map[string]float64, candidates []*node.Node) *node.No
 
 func selectCandidateNodes(t task.Task, nodes []*node.Node) []*node.Node {
 	var candidates []*node.Node
-	for node := range nodes {
-
-		if checkDisk(t, nodes[node].Disk-nodes[node].DiskAllocated) {
-			candidates = append(candidates, nodes[node])
+	for _, node := range nodes {
+		if !checkDisk(t, node.Disk-node.DiskAllocated) {
+			continue
 		}
-
+		// A node must also have enough free memory for the task.
+		if node.Memory == 0 || node.Memory-node.MemoryAllocated < t.Memory {
+			continue
+		}
+		candidates = append(candidates, node)
 	}
 
 	return candidates
