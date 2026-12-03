@@ -1,147 +1,128 @@
 # Birdman
 
-Birdman is a distributed **orchestrator** designed to schedule, execute, and monitor tasks across multiple worker nodes. It provides a robust framework for coordinating tasks, collecting statistics, and ensuring task health in a distributed environment.
+Birdman is a distributed **task orchestrator** designed to schedule, execute,
+and monitor Docker-based tasks across multiple worker nodes. It provides a
+manager/worker control plane, pluggable scheduling algorithms, REST APIs, and
+persistent task storage.
+
+Inspired by *Build an Orchestrator from Scratch* by Tim Boring.
 
 ## Features
 
-- **Task Scheduling**: Efficiently schedule tasks to worker nodes using various scheduling algorithms.
-- **Task Execution**: Execute tasks on worker nodes with support for Docker containers.
-- **Task Monitoring**: Monitor the state of tasks and ensure their health.
-- **Statistics Collection**: Collect and report statistics from worker nodes.
-- **REST API**: Expose APIs for managing tasks, workers, and nodes.
-- **Extensible Architecture**: Modular design for easy integration and customization.
+- **Task scheduling** — round-robin, greedy, and Enhanced PVM (E-PVM)
+  algorithms; pluggable `Scheduler` interface.
+- **Task execution** — Docker container lifecycle (start/stop/inspect) on
+  worker nodes.
+- **Task monitoring** — periodic health checks and automatic restart of failed
+  tasks (up to 3 attempts).
+- **Statistics collection** — `/proc`-based memory, disk, CPU, and load stats.
+- **REST APIs** — manager and worker HTTP APIs for task and node management.
+- **Pluggable storage** — in-memory or BoltDB-backed task/event store.
+- **Cobra CLI** — `manager`, `worker`, `run`, `status`, `stop`, `node`.
 
-## Project Structure
+## Documentation
 
-The project is organized as follows:
+| Document | Contents |
+|----------|----------|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, data flow, concurrency model |
+| [docs/API.md](docs/API.md) | Manager and worker REST API reference |
+| [docs/CLI.md](docs/CLI.md) | Cobra command-line reference |
+| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Build, test, lint, and contribution guide |
+
+## Project structure
 
 ```
 .
-├── cmd/                # Command-line interface for interacting with the system
-├── echo/               # Example echo service
-├── manager/            # Manager component for task scheduling and coordination
-├── node/               # Node abstraction for worker nodes
-├── scheduler/          # Task scheduling algorithms
-├── stats/              # Statistics collection and reporting
-├── store/              # Data storage layer
-├── task/               # Task definitions and state management
-├── utils/              # Utility functions
-├── worker/             # Worker component for task execution
+├── cmd/                # Cobra CLI commands
+├── docs/               # Project documentation
+├── echo/               # Separate Go module: HTTP echo service
+├── manager/            # Manager (control plane)
+├── node/               # Node abstraction and stats
+├── scheduler/          # Scheduling algorithms
+├── stats/              # System statistics collection
+├── store/              # Task/event storage (BoltDB / in-memory)
+├── task/               # Task types, state machine, Docker wrapper
+├── utils/              # Retry helper and test mocks
+├── worker/             # Worker (data plane)
 ├── add_task.json       # Example task definition
-├── stop_task.json      # Example stop task definition
-├── task*.json          # Example task files
-├── go.mod              # Go module definition
-├── go.sum              # Go module dependencies
-└── README.md           # Project documentation
+├── stop_task.json      # Example stop request
+├── task*.json          # Additional example task files
+├── go.mod / go.sum     # Go module definition
+└── main.go             # Process entrypoint
 ```
-
-## Components
-
-### Manager
-The manager is responsible for:
-- Scheduling tasks to worker nodes.
-- Monitoring the health of tasks and nodes.
-- Collecting statistics from worker nodes.
-
-### Worker
-The worker is responsible for:
-- Executing tasks assigned by the manager.
-- Reporting task status and statistics.
-- Managing task lifecycle (start, stop, restart).
-
-### Scheduler
-The scheduler determines the best worker node for a task based on available resources and scheduling algorithms.
-
-### Node
-The node represents a worker in the system and provides APIs for collecting statistics and managing tasks.
-
-### Task
-The task package defines the structure and state of tasks, including transitions between states.
-
-### Stats
-The stats package collects and reports metrics such as memory usage, disk usage, and task counts.
-
-### Store
-The store package provides data storage for tasks and events, with support for in-memory and persistent storage.
 
 ## Installation
 
-1. Clone the repository:
-   ```sh
-   git clone https://github.com/yourusername/birdman.git
-   cd birdman
-   ```
-
-2. Install dependencies:
-   ```sh
-   go mod tidy
-   ```
-
-3. Build the project:
-   ```sh
-   go build ./...
-   ```
-
-## Usage
-
-### Starting the Manager
-Run the manager to coordinate tasks:
 ```sh
-go run manager.go
+git clone https://github.com/RusimbiPatrick/birdman.git
+cd birdman
+go mod tidy
+go build ./...
 ```
 
-### Starting a Worker
-Run a worker to execute tasks:
+The `echo/` service is a separate module — build it from within `echo/`.
+
+## Quick start
+
+### 1. Start the manager
+
 ```sh
-go run worker.go --name worker1
+go run ./cmd/manager.go  # or: birdman manager
+# Defaults: -H 0.0.0.0 -p 5555 -w localhost:5556 -s epvm -d memory
 ```
 
-### Adding a Task
-Use the REST API to add a task:
+### 2. Start a worker
+
 ```sh
-curl -X POST -H "Content-Type: application/json" -d @add_task.json http://localhost:8080/tasks
+go run ./cmd/worker.go  # or: birdman worker
+# Defaults: -H 0.0.0.0 -p 5556 -n worker-<uuid> -d memory
 ```
 
-### Checking Task Status
-Use the `status` command to view task statuses:
+### 3. Submit a task
+
 ```sh
-go run status.go --manager localhost:8080
+go run ./cmd/run.go -f add_task.json
+# or: birdman run -m localhost:5555 -f add_task.json
+```
+
+### 4. Check status
+
+```sh
+go run ./cmd/status.go
+# or: birdman status -m localhost:5555
 ```
 
 ## Configuration
 
-- **Database Type**: Configure the task database as `memory` or `persistent`.
-- **Scheduler Type**: Choose from `greedy`, `roundrobin`, or `epvm` scheduling algorithms.
+| Component | Flag | Default | Options |
+|-----------|------|---------|---------|
+| Manager scheduler | `-s` | `epvm` | `greedy`, `roundrobin`, `epvm` |
+| Manager DB | `-d` | `memory` | `memory`, `persistent` |
+| Worker DB | `-d` | `memory` | `memory`, `persistent` |
 
-## API Endpoints
+## API
 
-### Manager
-- `POST /tasks`: Add a new task.
-- `GET /tasks`: List all tasks.
-- `DELETE /tasks/{taskID}`: Stop a task.
+See [docs/API.md](docs/API.md) for the full manager and worker REST API
+reference.
 
-### Worker
-- `GET /stats`: Retrieve worker statistics.
-- `GET /tasks`: List tasks on the worker.
-- `POST /tasks`: Start a task.
+## CLI
+
+See [docs/CLI.md](docs/CLI.md) for the command-line reference.
 
 ## Contributing
 
-Contributions are welcome! Please follow these steps:
-1. Fork the repository.
-2. Create a feature branch.
-3. Commit your changes.
-4. Submit a pull request.
+See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for build, test, and commit
+guidelines.
 
 ## License
 
-This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
+MIT License.
 
 ## Acknowledgments
 
-## Acknowledgments
-
-- [Go](https://golang.org/) for providing a powerful programming language.
-- [Cobra](https://github.com/spf13/cobra) for CLI support.
-- [Chi](https://github.com/go-chi/chi) for lightweight HTTP routing.
-- **Tim Boring** - Author of *Build an Orchestrator from Scratch*, which inspired this project.
+- [Go](https://golang.org/)
+- [Cobra](https://github.com/spf13/cobra) — CLI framework
+- [Chi](https://github.com/go-chi/chi) — HTTP router
+- [BoltDB](https://github.com/boltdb/bolt) — embedded key/value store
+- [goprocinfo](https://github.com/c9s/goprocinfo) — `/proc` statistics
+- **Tim Boring** — *Build an Orchestrator from Scratch*, which inspired this project
