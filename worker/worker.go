@@ -138,7 +138,13 @@ func (w *Worker) runTask() task.DockerResult {
 
 func (w *Worker) StartTask(t task.Task) task.DockerResult {
 	config := task.NewConfig(&t)
-	d := task.NewDocker(config)
+	d, err := task.NewDocker(config)
+	if err != nil {
+		log.Printf("Err creating docker client for task %v: %v\n", t.ID, err)
+		t.State = task.Failed
+		w.Db.Put(t.ID.String(), &t)
+		return task.DockerResult{Error: err}
+	}
 	result := d.Run()
 	if result.Error != nil {
 		log.Printf("Err running task %v: %v\n", t.ID, result.Error)
@@ -156,7 +162,11 @@ func (w *Worker) StartTask(t task.Task) task.DockerResult {
 
 func (w *Worker) StopTask(t task.Task) task.DockerResult {
 	config := task.NewConfig(&t)
-	d := task.NewDocker(config)
+	d, err := task.NewDocker(config)
+	if err != nil {
+		log.Printf("Err creating docker client for task %v: %v\n", t.ID, err)
+		return task.DockerResult{Error: err}
+	}
 
 	stopResult := d.Stop(t.ContainerID)
 	if stopResult.Error != nil {
@@ -174,7 +184,10 @@ func (w *Worker) StopTask(t task.Task) task.DockerResult {
 
 func (w *Worker) InspectTask(t task.Task) task.DockerInspectResponse {
 	config := task.NewConfig(&t)
-	d := task.NewDocker(config)
+	d, err := task.NewDocker(config)
+	if err != nil {
+		return task.DockerInspectResponse{Error: err}
+	}
 	return d.Inspect(t.ContainerID)
 }
 

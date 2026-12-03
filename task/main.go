@@ -1,8 +1,6 @@
 package task
 
-import (
-	"github.com/docker/docker/client"
-)
+import "log"
 
 func main() {
 	c := Config{
@@ -10,11 +8,11 @@ func main() {
 		Image: "postgres:13",
 	}
 
-	dc, _ := client.NewClientWithOpts(client.FromEnv)
-	d := Docker{
-		Client: dc,
-		Config: c,
+	d, err := NewDocker(&c)
+	if err != nil {
+		log.Fatalf("creating docker client: %v", err)
 	}
-
-	d.Run()
+	if err := d.Run().Error; err != nil {
+		log.Fatalf("running container: %v", err)
+	}
 }

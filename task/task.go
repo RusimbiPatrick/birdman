@@ -1,6 +1,7 @@
 package task
 
 import (
+	"fmt"
 	"io"
 	"log"
 	"math"
@@ -88,12 +89,15 @@ type Docker struct {
 	Config Config
 }
 
-func NewDocker(c *Config) *Docker {
-	dc, _ := client.NewClientWithOpts(client.FromEnv)
+func NewDocker(c *Config) (*Docker, error) {
+	dc, err := client.NewClientWithOpts(client.FromEnv)
+	if err != nil {
+		return nil, fmt.Errorf("creating docker client: %w", err)
+	}
 	return &Docker{
 		Client: dc,
 		Config: *c,
-	}
+	}, nil
 }
 
 type DockerResult struct {
