@@ -14,34 +14,27 @@ Create and schedule a new task.
 **Request body** — a `TaskEvent` JSON object:
 ```json
 {
-  "id": "550e8400-e29b-41d4-a716-446655440000",
-  "state": 0,
-  "timestamp": "2026-12-03T10:00:00Z",
-  "task": {
-    "id": "550e8400-e29b-41d4-a716-446655440000",
-    "name": "web-server",
-    "image": "nginx:latest",
-    "state": 0,
-    "cpu": 0.5,
-    "memory": 512,
-    "disk": 1024,
-    "healthcheck": "/health",
-    "restartpolicy": "",
-    "exposedports": {},
-    "portbindings": null,
-    "env": null,
-    "cmd": null,
-    "attachstdin": false,
-    "attachstdout": false,
-    "attachstderr": false,
-    "containerid": "",
-    "starttime": "0001-01-01T00:00:00Z",
-    "finishtime": "0001-01-01T00:00:00Z",
-    "hostports": null,
-    "restartcount": 0
+  "ID": "550e8400-e29b-41d4-a716-446655440000",
+  "State": 0,
+  "Timestamp": "2026-12-03T10:00:00Z",
+  "Task": {
+    "ID": "550e8400-e29b-41d4-a716-446655440000",
+    "Name": "web-server",
+    "Image": "nginx:latest",
+    "State": 0,
+    "Cpu": 0.5,
+    "Memory": 512,
+    "Disk": 1024,
+    "HealthCheck": "/health",
+    "RestartPolicy": ""
   }
 }
 ```
+
+> **Field names:** Go's `encoding/json` emits the struct field names (`ID`, `Name`,
+> `State`, …). Decoding is case-insensitive, so lowercase names are also accepted.
+> The example files in the repository (`add_task.json`, `task*.json`) use the
+> capitalized form.
 
 **Responses**
 - `201 Created` — task accepted and scheduled. Body: the created `Task`.
@@ -97,16 +90,17 @@ Return the worker's system statistics.
 - `200 OK` — a `Stats` object:
 ```json
 {
-  "memstats": {
-    "memtotal": 16777216,
-    "memavailable": 8388608
+  "MemStats": {
+    "mem_total": 16777216,
+    "mem_available": 8388608
   },
-  "diskstats": {
+  "DiskStats": {
     "all": 524288000,
     "used": 262144000,
     "free": 262144000
   },
-  "cpustats": {
+  "CpuStats": {
+    "id": "",
     "user": 1000,
     "nice": 0,
     "system": 500,
@@ -114,12 +108,24 @@ Return the worker's system statistics.
     "iowait": 100,
     "irq": 0,
     "softirq": 50,
-    "steal": 0
+    "steal": 0,
+    "guest": 0,
+    "guest_nice": 0
   },
-  "loadstats": null,
-  "taskcount": 3
+  "LoadStats": {
+    "last1min": 0.5,
+    "last5min": 0.4,
+    "last15min": 0.3,
+    "process_running": 2,
+    "process_total": 150,
+    "last_pid": 12345
+  },
+  "TaskCount": 3
 }
 ```
+
+The nested `MemStats`, `DiskStats`, `CpuStats` and `LoadStats` values come from
+[goprocinfo](https://github.com/c9s/goprocinfo) and use snake_case JSON tags.
 
 ### `GET /tasks/{taskID}`
 Inspect a running container for a task.

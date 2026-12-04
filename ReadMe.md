@@ -64,32 +64,40 @@ The `echo/` service is a separate module — build it from within `echo/`.
 
 ## Quick start
 
-### 1. Start the manager
+### 1. Build the binary
 
 ```sh
-go run ./cmd/manager.go  # or: birdman manager
+go build -o birdman .
+```
+
+### 2. Start the manager
+
+```sh
+./birdman manager
 # Defaults: -H 0.0.0.0 -p 5555 -w localhost:5556 -s epvm -d memory
+# (equivalent: go run . manager)
 ```
 
-### 2. Start a worker
+### 3. Start a worker
 
 ```sh
-go run ./cmd/worker.go  # or: birdman worker
+./birdman worker
 # Defaults: -H 0.0.0.0 -p 5556 -n worker-<uuid> -d memory
+# (equivalent: go run . worker)
 ```
 
-### 3. Submit a task
+### 4. Submit a task
 
 ```sh
-go run ./cmd/run.go -f add_task.json
-# or: birdman run -m localhost:5555 -f add_task.json
+./birdman run -m localhost:5555 -f add_task.json
+# (equivalent: go run . run -f add_task.json)
 ```
 
-### 4. Check status
+### 5. Check status
 
 ```sh
-go run ./cmd/status.go
-# or: birdman status -m localhost:5555
+./birdman status -m localhost:5555
+# (equivalent: go run . status)
 ```
 
 ## Configuration

@@ -97,9 +97,9 @@ db99ab9 Remove duplicate error check and harden type assertions
 
 ## Known limitations
 
-- Long-running loops (`ProcessTasks`, `RunTasks`, etc.) do not yet accept a
-  `context.Context` for graceful shutdown; the process is terminated by signal.
 - `echo/` is a separate module and is not built by `go build ./...` in the
   root module.
 - Persistent storage uses BoltDB; ensure the process has write permission to
   the database file directory.
+- Scheduled tasks are retried on the next processing cycle (10s) when worker
+  selection or dispatch fails; there is no exponential backoff for that retry.

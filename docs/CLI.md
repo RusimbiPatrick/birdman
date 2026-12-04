@@ -3,6 +3,19 @@
 Birdman is built with [Cobra](https://github.com/spf13/cobra). The binary is
 `birdman` and supports subcommands for managing the cluster.
 
+Build it from the repository root:
+
+```sh
+go build -o birdman .
+```
+
+Then invoke it as `./birdman <command>` (or `go run . <command>` during
+development).
+
+The `manager` and `worker` commands handle SIGINT (Ctrl-C) and SIGTERM by
+stopping their background loops and gracefully shutting down the HTTP server
+with a 10-second timeout.
+
 ## Global usage
 
 ```

@@ -74,8 +74,13 @@ metrics.
 
 Long-running loops (`ProcessTasks`, `UpdateTasks`, `DoHealthChecks`,
 `UpdateNodeStats`, `RunTasks`, `CollectStats`) run as goroutines launched from
-the CLI command. Each loop runs every N seconds and has no internal cancellation
-— the process is stopped by killing it.
+the CLI command. Each takes a `context.Context` and uses a ticker; when the
+context is canceled the loop returns on its next select, so shutdown is
+cooperative. Both CLI commands install a signal handler for SIGINT/SIGTERM,
+cancel the context, and call `Api.Shutdown(ctx)` with a 10-second timeout.
+
+HTTP servers set `ReadHeaderTimeout`, `WriteTimeout` and `IdleTimeout` to limit
+slow-client exposure.
 
 ## Error handling conventions
 
