@@ -46,7 +46,7 @@ func (i *InMemoryTaskStore) Get(key string) (interface{}, error) {
 }
 
 func (i *InMemoryTaskStore) List() (interface{}, error) {
-	var tasks []*task.Task
+	tasks := make([]*task.Task, 0)
 	for _, t := range i.Db {
 		tasks = append(tasks, t)
 	}
@@ -86,7 +86,7 @@ func (i *InMemoryTaskEventStore) Get(key string) (interface{}, error) {
 }
 
 func (i *InMemoryTaskEventStore) List() (interface{}, error) {
-	var events []*task.TaskEvent
+	events := make([]*task.TaskEvent, 0)
 	for _, e := range i.Db {
 		events = append(events, e)
 	}
@@ -132,19 +132,20 @@ func (t *TaskStore) Close() {
 func (t *TaskStore) Count() (int, error) {
 	taskCount := 0
 	err := t.Db.View(func(tx *bolt.Tx) error {
-		b := tx.Bucket([]byte("tasks"))
-		b.ForEach(func(k, v []byte) error {
+		b := tx.Bucket([]byte(t.Bucket))
+		if b == nil {
+			return fmt.Errorf("bucket %s not found", t.Bucket)
+		}
+		return b.ForEach(func(k, v []byte) error {
 			taskCount++
 			return nil
 		})
-		return nil
 	})
 	if err != nil {
-		return -1, err
+		return 0, err
 	}
 
 	return taskCount, nil
-
 }
 
 func (t *TaskStore) CreateBucket() error {
@@ -159,10 +160,14 @@ func (t *TaskStore) CreateBucket() error {
 }
 
 func (t *TaskStore) Put(key string, value interface{}) error {
+	taskValue, ok := value.(*task.Task)
+	if !ok {
+		return fmt.Errorf("value %T is not a *task.Task", value)
+	}
 	return t.Db.Update(func(tx *bolt.Tx) error {
 		b := tx.Bucket([]byte(t.Bucket))
 
-		buf, err := json.Marshal(value.(*task.Task))
+		buf, err := json.Marshal(taskValue)
 		if err != nil {
 			return err
 		}
@@ -197,7 +202,7 @@ func (t *TaskStore) Get(key string) (interface{}, error) {
 }
 
 func (t *TaskStore) List() (interface{}, error) {
-	var tasks []*task.Task
+	tasks := make([]*task.Task, 0)
 	err := t.Db.View(func(tx *bolt.Tx) error {
 		b := tx.Bucket([]byte(t.Bucket))
 		b.ForEach(func(k, v []byte) error {
@@ -262,24 +267,30 @@ func (e *EventStore) Count() (int, error) {
 	eventCount := 0
 	err := e.Db.View(func(tx *bolt.Tx) error {
 		b := tx.Bucket([]byte(e.Bucket))
-		b.ForEach(func(k, v []byte) error {
+		if b == nil {
+			return fmt.Errorf("bucket %s not found", e.Bucket)
+		}
+		return b.ForEach(func(k, v []byte) error {
 			eventCount++
 			return nil
 		})
-		return nil
 	})
 	if err != nil {
-		return -1, err
+		return 0, err
 	}
 
 	return eventCount, nil
 }
 
 func (e *EventStore) Put(key string, value interface{}) error {
+	eventValue, ok := value.(*task.TaskEvent)
+	if !ok {
+		return fmt.Errorf("value %T is not a *task.TaskEvent", value)
+	}
 	return e.Db.Update(func(tx *bolt.Tx) error {
 		b := tx.Bucket([]byte(e.Bucket))
 
-		buf, err := json.Marshal(value.(*task.TaskEvent))
+		buf, err := json.Marshal(eventValue)
 		if err != nil {
 			return err
 		}
@@ -315,7 +326,7 @@ func (e *EventStore) Get(key string) (interface{}, error) {
 }
 
 func (e *EventStore) List() (interface{}, error) {
-	var events []*task.TaskEvent
+	events := make([]*task.TaskEvent, 0)
 	err := e.Db.View(func(tx *bolt.Tx) error {
 		b := tx.Bucket([]byte(e.Bucket))
 		b.ForEach(func(k, v []byte) error {

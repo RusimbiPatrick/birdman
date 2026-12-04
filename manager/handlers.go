@@ -17,43 +17,57 @@ func (a *Api) StartTaskHandler(w http.ResponseWriter, r *http.Request) {
 	d.DisallowUnknownFields()
 
 	te := task.TaskEvent{}
-	err := d.Decode(&te)
-	if err != nil {
-		msg := fmt.Sprintf("Error unmarshalling body: %v\n", err)
+	if err := d.Decode(&te); err != nil {
+		msg := fmt.Sprintf("Error unmarshalling body: %v", err)
 		log.Println(msg)
-		w.WriteHeader(400)
-		e := ErrResponse{
-			HTTPStatusCode: 400,
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(ErrResponse{
+			HTTPStatusCode: http.StatusBadRequest,
 			Message:        msg,
-		}
-		json.NewEncoder(w).Encode(e)
+		})
 		return
 	}
 
 	a.Manager.AddTask(te)
-	log.Printf("Added task %v\n", te.Task.ID)
-	w.WriteHeader(201)
+	log.Printf("Added task %v", te.Task.ID)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(te.Task)
 }
 
 func (a *Api) GetTasksHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
+	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(a.Manager.GetTasks())
 }
 
 func (a *Api) StopTaskHandler(w http.ResponseWriter, r *http.Request) {
 	taskID := chi.URLParam(r, "taskID")
 	if taskID == "" {
-		log.Printf("No taskID passed in request.\n")
-		w.WriteHeader(400)
+		log.Printf("No taskID passed in request")
+		w.WriteHeader(http.StatusBadRequest)
+		return
 	}
 
-	tID, _ := uuid.Parse(taskID)
+	tID, err := uuid.Parse(taskID)
+	if err != nil {
+		log.Printf("Invalid taskID %q: %v", taskID, err)
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+
 	taskToStop, err := a.Manager.TaskDb.Get(tID.String())
 	if err != nil {
 		log.Printf("No task with ID %v found", tID)
-		w.WriteHeader(404)
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+
+	taskPtr, ok := taskToStop.(*task.Task)
+	if !ok {
+		log.Printf("Stored value for %v is not a *task.Task", tID)
+		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
 
@@ -63,17 +77,17 @@ func (a *Api) StopTaskHandler(w http.ResponseWriter, r *http.Request) {
 		Timestamp: time.Now(),
 	}
 	// Copy the struct value so we do not mutate the task stored in the datastore.
-	taskCopy := *taskToStop.(*task.Task)
+	taskCopy := *taskPtr
 	taskCopy.State = task.Completed
 	te.Task = taskCopy
 	a.Manager.AddTask(te)
 
-	log.Printf("Added task event %v to stop task %v\n", te.ID, taskCopy.ID)
-	w.WriteHeader(204)
+	log.Printf("Added task event %v to stop task %v", te.ID, taskCopy.ID)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (a *Api) GetNodesHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
+	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(a.Manager.WorkerNodes)
 }

@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -14,10 +15,9 @@ import (
 )
 
 type Worker struct {
-	Name  string
-	Queue queue.Queue
-	Db    store.Store
-	//Db        map[uuid.UUID]*task.Task
+	Name      string
+	Queue     queue.Queue
+	Db        store.Store
 	Stats     *stats.Stats
 	TaskCount int
 }
@@ -36,9 +36,11 @@ func New(name string, taskDbType string) *Worker {
 	case "persistent":
 		filename := fmt.Sprintf("%s_tasks.db", name)
 		s, err = store.NewTaskStore(filename, 0600, "tasks")
+	default:
+		log.Fatalf("unknown task store type %q (use \"memory\" or \"persistent\")", taskDbType)
 	}
 	if err != nil {
-		log.Printf("eunable to create new task store: %v", err)
+		log.Fatalf("unable to create new task store: %v", err)
 	}
 	w.Db = s
 	return &w
@@ -59,12 +61,18 @@ func (w *Worker) GetTasks() []*task.Task {
 	return tasks
 }
 
-func (w *Worker) CollectStats() {
+func (w *Worker) CollectStats(ctx context.Context) {
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
 	for {
 		log.Println("Collecting stats")
 		w.Stats = stats.GetStats()
 		w.TaskCount = w.Stats.TaskCount
-		time.Sleep(15 * time.Second)
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
 	}
 }
 
@@ -72,20 +80,24 @@ func (w *Worker) AddTask(t task.Task) {
 	w.Queue.Enqueue(t)
 }
 
-func (w *Worker) RunTasks() {
+func (w *Worker) RunTasks(ctx context.Context) {
+	ticker := time.NewTicker(10 * time.Second)
+	defer ticker.Stop()
 	for {
 		if w.Queue.Len() != 0 {
 			result := w.runTask()
 			if result.Error != nil {
-				log.Printf("Error running task: %v\n", result.Error)
+				log.Printf("Error running task: %v", result.Error)
 			}
 		} else {
-			log.Printf("No tasks to process currently.\n")
+			log.Println("No tasks to process currently")
 		}
-		log.Println("Sleeping for 10 seconds.")
-		time.Sleep(10 * time.Second)
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
 	}
-
 }
 
 func (w *Worker) runTask() task.DockerResult {
@@ -116,7 +128,13 @@ func (w *Worker) runTask() task.DockerResult {
 		return task.DockerResult{Error: msg}
 	}
 
-	taskPersisted := *result.(*task.Task)
+	persistedPtr, ok := result.(*task.Task)
+	if !ok {
+		msg := fmt.Errorf("stored value for task %s is not a *task.Task", taskQueued.ID.String())
+		log.Println(msg)
+		return task.DockerResult{Error: msg}
+	}
+	taskPersisted := *persistedPtr
 
 	if taskPersisted.State == task.Completed {
 		return w.StopTask(taskPersisted)
@@ -200,13 +218,18 @@ func (w *Worker) InspectTask(t task.Task) task.DockerInspectResponse {
 	return d.Inspect(t.ContainerID)
 }
 
-func (w *Worker) UpdateTasks() {
+func (w *Worker) UpdateTasks(ctx context.Context) {
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
 	for {
 		log.Println("Checking status of tasks")
 		w.updateTasks()
 		log.Println("Task updates completed")
-		log.Println("Sleeping for 15 seconds")
-		time.Sleep(15 * time.Second)
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
 	}
 }
 

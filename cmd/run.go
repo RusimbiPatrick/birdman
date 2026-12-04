@@ -50,21 +50,20 @@ The run command starts a new task.`,
 
 		data, err := os.ReadFile(filename)
 		if err != nil {
-			log.Fatalf("Unable to read file: %v", filename)
+			log.Fatalf("Unable to read file %s: %v", filename, err)
 		}
-		log.Printf("Data: %v\n", string(data))
 
 		url := fmt.Sprintf("http://%s/tasks", manager)
 		resp, err := http.Post(url, "application/json", bytes.NewBuffer(data))
 		if err != nil {
-			log.Panic(err)
+			log.Fatalf("Error connecting to manager %s: %v", manager, err)
 		}
+		defer resp.Body.Close()
 
 		if resp.StatusCode != http.StatusCreated {
-			log.Printf("Error sending request: %v", resp.StatusCode)
+			log.Fatalf("Error sending request: status %d", resp.StatusCode)
 		}
 
-		defer resp.Body.Close()
 		log.Println("Successfully sent task request to manager")
 	},
 }

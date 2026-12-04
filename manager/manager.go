@@ -7,6 +7,7 @@ import (
 	"birdman/task"
 	"birdman/worker"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,7 +16,6 @@ import (
 	"strings"
 	"time"
 
-	//	"github.com/docker/go-connections/nat"
 	"github.com/golang-collections/collections/queue"
 	"github.com/google/uuid"
 )
@@ -37,12 +37,11 @@ func New(workers []string, schedulerType string, dbType string) *Manager {
 	taskWorkerMap := make(map[uuid.UUID]string)
 
 	var nodes []*node.Node
-	for worker := range workers {
-		workerTaskMap[workers[worker]] = []uuid.UUID{}
+	for _, worker := range workers {
+		workerTaskMap[worker] = []uuid.UUID{}
 
-		nAPI := fmt.Sprintf("http://%v", workers[worker])
-		n := node.NewNode(workers[worker], nAPI, "worker")
-		nodes = append(nodes, n)
+		nAPI := fmt.Sprintf("http://%v", worker)
+		nodes = append(nodes, node.NewNode(worker, nAPI, "worker"))
 	}
 
 	var s scheduler.Scheduler
@@ -66,18 +65,22 @@ func New(workers []string, schedulerType string, dbType string) *Manager {
 
 	var ts store.Store
 	var es store.Store
-	var err error
 	switch dbType {
 	case "memory":
 		ts = store.NewInMemoryTaskStore()
 		es = store.NewInMemoryTaskEventStore()
 	case "persistent":
+		var err error
 		ts, err = store.NewTaskStore("tasks.db", 0600, "tasks")
+		if err != nil {
+			log.Fatalf("unable to create task store: %v", err)
+		}
 		es, err = store.NewEventStore("events.db", 0600, "events")
-	}
-
-	if err != nil {
-		log.Fatalf("unable to create task store: %v", err)
+		if err != nil {
+			log.Fatalf("unable to create task event store: %v", err)
+		}
+	default:
+		log.Fatalf("unknown datastore type %q (use \"memory\" or \"persistent\")", dbType)
 	}
 
 	m.TaskDb = ts
@@ -97,17 +100,25 @@ func (m *Manager) SelectWorker(t task.Task) (*node.Node, error) {
 		return nil, fmt.Errorf("no scores returned to task %v", t)
 	}
 	selectedNode := m.Scheduler.Pick(scores, candidates)
+	if selectedNode == nil {
+		return nil, fmt.Errorf("no worker selected for task %v", t.ID)
+	}
 
 	return selectedNode, nil
 }
 
-func (m *Manager) UpdateTasks() {
+func (m *Manager) UpdateTasks(ctx context.Context) {
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
 	for {
 		log.Println("Checking for task updates from workers")
 		m.updateTasks()
 		log.Println("Task updates completed")
-		log.Println("Sleeping for 15 seconds")
-		time.Sleep(15 * time.Second)
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
 	}
 }
 
@@ -122,15 +133,18 @@ func (m *Manager) updateTasks() {
 		}
 
 		if resp.StatusCode != http.StatusOK {
-			log.Printf("[manager] Error sending request: %v", err)
+			log.Printf("[manager] Error fetching tasks from %v: status %d", worker, resp.StatusCode)
+			resp.Body.Close()
 			continue
 		}
 
 		d := json.NewDecoder(resp.Body)
 		var tasks []*task.Task
 		err = d.Decode(&tasks)
+		resp.Body.Close()
 		if err != nil {
 			log.Printf("[manager] Error unmarshalling tasks: %s", err.Error())
+			continue
 		}
 
 		for _, t := range tasks {
@@ -161,27 +175,36 @@ func (m *Manager) updateTasks() {
 	}
 }
 
-// TODO: is this method really necessary since the scheduler is calling node.GetStats() itself?
-func (m *Manager) UpdateNodeStats() {
+func (m *Manager) UpdateNodeStats(ctx context.Context) {
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
 	for {
-		for _, node := range m.WorkerNodes {
-			log.Printf("Collecting stats for node %v", node.Name)
-			_, err := node.GetStats()
-			if err != nil {
+		for _, n := range m.WorkerNodes {
+			log.Printf("Collecting stats for node %v", n.Name)
+			if _, err := n.GetStats(); err != nil {
 				log.Printf("error updating node stats: %v", err)
 			}
 		}
-		time.Sleep(15 * time.Second)
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
 	}
 }
 
-func (m *Manager) DoHealthChecks() {
+func (m *Manager) DoHealthChecks(ctx context.Context) {
+	ticker := time.NewTicker(60 * time.Second)
+	defer ticker.Stop()
 	for {
 		log.Println("Performing task health check")
 		m.doHealthChecks()
 		log.Println("Task health checks completed")
-		log.Println("Sleeping for 60 seconds")
-		time.Sleep(60 * time.Second)
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
 	}
 }
 
@@ -202,13 +225,19 @@ func (m *Manager) doHealthChecks() {
 }
 
 func (m *Manager) restartTask(t *task.Task) {
-	// Get the worker where the task was running
-	w := m.TaskWorkerMap[t.ID]
+	// Get the worker where the task was running.
+	w, ok := m.TaskWorkerMap[t.ID]
+	if !ok {
+		log.Printf("cannot restart task %s: no worker assigned", t.ID)
+		return
+	}
+
 	t.State = task.Scheduled
 	t.RestartCount++
-	// We need to overwrite the existing task to ensure it has
-	// the current state
-	m.TaskDb.Put(t.ID.String(), t)
+	if err := m.TaskDb.Put(t.ID.String(), t); err != nil {
+		log.Printf("error persisting restarted task %s: %v", t.ID, err)
+		return
+	}
 
 	te := task.TaskEvent{
 		ID:        uuid.New(),
@@ -216,38 +245,13 @@ func (m *Manager) restartTask(t *task.Task) {
 		Timestamp: time.Now(),
 		Task:      *t,
 	}
-	data, err := json.Marshal(te)
-	if err != nil {
-		log.Printf("Unable to marshal task object: %v.", t)
-	}
-
-	url := fmt.Sprintf("http://%s/tasks", w)
-	resp, err := http.Post(url, "application/json", bytes.NewBuffer(data))
-	if err != nil {
-		log.Printf("[manager] Error connecting to %v: %v", w, err)
-		m.Pending.Enqueue(t)
+	if err := m.dispatchTaskEvent(w, te); err != nil {
+		log.Printf("[manager] error restarting task %s: %v", t.ID, err)
+		// TaskWorkerMap still maps the task to w, so SendWork re-dispatches it.
+		m.Pending.Enqueue(te)
 		return
 	}
-
-	d := json.NewDecoder(resp.Body)
-	if resp.StatusCode != http.StatusCreated {
-		e := worker.ErrResponse{}
-		err := d.Decode(&e)
-		if err != nil {
-			fmt.Printf("Error decoding response: %s\n", err.Error())
-			return
-		}
-		log.Printf("Response error (%d): %s", e.HTTPStatusCode, e.Message)
-		return
-	}
-
-	newTask := task.Task{}
-	err = d.Decode(&newTask)
-	if err != nil {
-		fmt.Printf("Error decoding response: %s\n", err.Error())
-		return
-	}
-	log.Printf("[manager] response from worker: %#v\n", t)
+	log.Printf("[manager] restarted task %s on worker %s", t.ID, w)
 }
 
 func getHostPort(ports map[string]string) *string {
@@ -276,9 +280,10 @@ func (m *Manager) checkTaskHealth(t task.Task) error {
 		log.Println(msg)
 		return errors.New(msg)
 	}
+	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		msg := fmt.Sprintf("Error health check for task %s did not return 200\n", t.ID)
+		msg := fmt.Sprintf("Error health check for task %s did not return 200", t.ID)
 		log.Println(msg)
 		return errors.New(msg)
 	}
@@ -288,12 +293,17 @@ func (m *Manager) checkTaskHealth(t task.Task) error {
 	return nil
 }
 
-func (m *Manager) ProcessTasks() {
+func (m *Manager) ProcessTasks(ctx context.Context) {
+	ticker := time.NewTicker(10 * time.Second)
+	defer ticker.Stop()
 	for {
 		log.Println("Processing any tasks in the queue")
 		m.SendWork()
-		log.Println("Sleeping for 10 seconds")
-		time.Sleep(10 * time.Second)
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
 	}
 }
 
@@ -311,103 +321,134 @@ func (m *Manager) stopTask(worker string, taskID string) {
 		log.Printf("error connecting to worker at %s: %v", url, err)
 		return
 	}
+	defer resp.Body.Close()
 
-	if resp.StatusCode != 204 {
-		log.Printf("Error sending request: %v", err)
+	if resp.StatusCode != http.StatusNoContent {
+		log.Printf("error stopping task %s: status %d", taskID, resp.StatusCode)
 		return
 	}
 
 	log.Printf("task %s has been scheduled to be stopped", taskID)
 }
 
-func (m *Manager) SendWork() {
-	if m.Pending.Len() > 0 {
-		e := m.Pending.Dequeue()
-		te, ok := e.(task.TaskEvent)
-		if !ok {
-			log.Printf("dequeued item is not a task.TaskEvent: %T", e)
-			return
-		}
-		err := m.EventDb.Put(te.ID.String(), &te)
-		if err != nil {
-			log.Printf("error attempting to store task event %s: %s", te.ID.String(), err)
-		}
-		log.Printf("Pulled %v off pending queue", te)
-
-		taskWorker, ok := m.TaskWorkerMap[te.Task.ID]
-		if ok {
-			result, err := m.TaskDb.Get(te.Task.ID.String())
-			if err != nil {
-				log.Printf("unable to schedule task: %s", err)
-				return
-			}
-
-			persistedTask, ok := result.(*task.Task)
-			if !ok {
-				log.Printf("unable to convert task to task.Task type")
-				return
-			}
-
-			if te.State == task.Completed && task.ValidStateTransition(persistedTask.State, te.State) {
-				m.stopTask(taskWorker, te.Task.ID.String())
-				return
-			}
-
-			log.Printf("invalid request: existing task %s is in state %v and cannot transition to the completed state", persistedTask.ID.String(), persistedTask.State)
-			return
-		}
-
-		t := te.Task
-		w, err := m.SelectWorker(t)
-		if err != nil {
-			log.Printf("error selecting worker for task %s: %v", t.ID, err)
-			return
-		}
-
-		log.Printf("[manager] selected worker %s for task %s", w.Name, t.ID)
-
-		m.WorkerTaskMap[w.Name] = append(m.WorkerTaskMap[w.Name], te.Task.ID)
-		m.TaskWorkerMap[t.ID] = w.Name
-
-		t.State = task.Scheduled
-		m.TaskDb.Put(t.ID.String(), &t)
-
-		data, err := json.Marshal(te)
-		if err != nil {
-			log.Printf("Unable to marshal task object: %v.", t)
-		}
-
-		url := fmt.Sprintf("http://%s/tasks", w.Name)
-		resp, err := http.Post(url, "application/json", bytes.NewBuffer(data))
-		if err != nil {
-			log.Printf("[manager] Error connecting to %v: %v", w, err)
-			m.Pending.Enqueue(t)
-			return
-		}
-
-		d := json.NewDecoder(resp.Body)
-		if resp.StatusCode != http.StatusCreated {
-			e := worker.ErrResponse{}
-			err := d.Decode(&e)
-			if err != nil {
-				fmt.Printf("Error decoding response: %s\n", err.Error())
-				return
-			}
-			log.Printf("Response error (%d): %s", e.HTTPStatusCode, e.Message)
-			return
-		}
-
-		t = task.Task{}
-		err = d.Decode(&t)
-		if err != nil {
-			fmt.Printf("Error decoding response: %s\n", err.Error())
-			return
-		}
-		w.TaskCount++
-		log.Printf("[manager] received response from worker: %#v\n", t)
-	} else {
-		log.Println("No work in the queue")
+// dispatchTaskEvent posts a task event to a worker and decodes its response.
+func (m *Manager) dispatchTaskEvent(workerAddr string, te task.TaskEvent) error {
+	data, err := json.Marshal(te)
+	if err != nil {
+		return fmt.Errorf("marshal task event: %w", err)
 	}
+
+	url := fmt.Sprintf("http://%s/tasks", workerAddr)
+	resp, err := http.Post(url, "application/json", bytes.NewBuffer(data))
+	if err != nil {
+		return fmt.Errorf("post task to worker %s: %w", workerAddr, err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusCreated {
+		e := worker.ErrResponse{}
+		if err := json.NewDecoder(resp.Body).Decode(&e); err != nil {
+			return fmt.Errorf("decode worker error response (status %d): %w", resp.StatusCode, err)
+		}
+		return fmt.Errorf("worker %s rejected task: %s", workerAddr, e.Message)
+	}
+
+	var result task.Task
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return fmt.Errorf("decode worker response: %w", err)
+	}
+	return nil
+}
+
+func (m *Manager) SendWork() {
+	if m.Pending.Len() == 0 {
+		log.Println("No work in the queue")
+		return
+	}
+
+	e := m.Pending.Dequeue()
+	te, ok := e.(task.TaskEvent)
+	if !ok {
+		log.Printf("dequeued item is not a task.TaskEvent: %T", e)
+		return
+	}
+	if err := m.EventDb.Put(te.ID.String(), &te); err != nil {
+		log.Printf("error attempting to store task event %s: %s", te.ID.String(), err)
+	}
+	log.Printf("Pulled %v off pending queue", te)
+
+	// Existing task: handle completed transitions and re-dispatch (restarts).
+	if taskWorker, assigned := m.TaskWorkerMap[te.Task.ID]; assigned {
+		result, err := m.TaskDb.Get(te.Task.ID.String())
+		if err != nil {
+			log.Printf("unable to schedule task: %s", err)
+			return
+		}
+		persistedTask, ok := result.(*task.Task)
+		if !ok {
+			log.Printf("unable to convert task to task.Task type")
+			return
+		}
+
+		if !task.ValidStateTransition(persistedTask.State, te.State) {
+			log.Printf("invalid transition from %v to %v for task %s", persistedTask.State, te.State, te.Task.ID)
+			return
+		}
+
+		if te.State == task.Completed {
+			m.stopTask(taskWorker, te.Task.ID.String())
+			return
+		}
+
+		if err := m.dispatchTaskEvent(taskWorker, te); err != nil {
+			log.Printf("[manager] error re-dispatching task %s: %v", te.Task.ID, err)
+			m.Pending.Enqueue(te)
+			return
+		}
+		return
+	}
+
+	// New task: select a worker and dispatch it.
+	t := te.Task
+	w, err := m.SelectWorker(t)
+	if err != nil {
+		log.Printf("error selecting worker for task %s: %v", t.ID, err)
+		// Persist the task so it is visible while it waits and retry next cycle.
+		t.State = task.Pending
+		if err := m.TaskDb.Put(t.ID.String(), &t); err != nil {
+			log.Printf("error persisting pending task %s: %v", t.ID, err)
+		}
+		m.Pending.Enqueue(te)
+		return
+	}
+
+	log.Printf("[manager] selected worker %s for task %s", w.Name, t.ID)
+	m.WorkerTaskMap[w.Name] = append(m.WorkerTaskMap[w.Name], t.ID)
+	m.TaskWorkerMap[t.ID] = w.Name
+
+	t.State = task.Scheduled
+	if err := m.TaskDb.Put(t.ID.String(), &t); err != nil {
+		log.Printf("error persisting scheduled task %s: %v", t.ID, err)
+		delete(m.TaskWorkerMap, t.ID)
+		m.Pending.Enqueue(te)
+		return
+	}
+
+	te.Task.State = task.Scheduled
+	if err := m.dispatchTaskEvent(w.Name, te); err != nil {
+		log.Printf("[manager] error dispatching task %s: %v", t.ID, err)
+		// Roll back the assignment so the event can be rescheduled next cycle.
+		delete(m.TaskWorkerMap, t.ID)
+		t.State = task.Pending
+		if err := m.TaskDb.Put(t.ID.String(), &t); err != nil {
+			log.Printf("error persisting pending task %s: %v", t.ID, err)
+		}
+		m.Pending.Enqueue(te)
+		return
+	}
+
+	w.TaskCount++
+	log.Printf("[manager] received response from worker for task %s", t.ID)
 }
 
 func (m *Manager) GetTasks() []*task.Task {

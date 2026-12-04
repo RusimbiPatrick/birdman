@@ -24,18 +24,19 @@ The stop command stops a running task.`,
 		manager, _ := cmd.Flags().GetString("manager")
 		url := fmt.Sprintf("http://%s/tasks/%s", manager, args[0])
 		client := &http.Client{}
-		req, err := http.NewRequest("DELETE", url, nil)
+		req, err := http.NewRequest(http.MethodDelete, url, nil)
 		if err != nil {
-			log.Printf("Error creating request %v: %v", url, err)
+			log.Fatalf("Error creating request %v: %v", url, err)
 		}
 
 		resp, err := client.Do(req)
 		if err != nil {
-			log.Printf("Error connecting to %v: %v", url, err)
+			log.Fatalf("Error connecting to %v: %v", url, err)
 		}
+		defer resp.Body.Close()
 
 		if resp.StatusCode != http.StatusNoContent {
-			log.Printf("Error sending request: %v", err)
+			log.Fatalf("Error stopping task %v: status %d", args[0], resp.StatusCode)
 		}
 
 		log.Printf("Task %v has been stopped.", args[0])

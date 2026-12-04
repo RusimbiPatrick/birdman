@@ -117,8 +117,15 @@ func (a *Api) StopTaskHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	taskPtr, ok := taskToStop.(*task.Task)
+	if !ok {
+		log.Printf("Stored value for %v is not a *task.Task", tID)
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+
 	// Copy the struct value so we do not mutate the task stored in the datastore.
-	taskCopy := *taskToStop.(*task.Task)
+	taskCopy := *taskPtr
 	taskCopy.State = task.Completed
 	a.Worker.AddTask(taskCopy)
 

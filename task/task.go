@@ -211,20 +211,19 @@ func (d *Docker) Inspect(id string) DockerInspectResponse {
 	ctx := context.Background()
 	containerJSON, err := d.Client.ContainerInspect(ctx, id)
 	if err != nil {
-		log.Printf("Error inspecting container %s: %v\n", id, err)
+		log.Printf("Error inspecting container %s: %v", id, err)
 		return DockerInspectResponse{Error: err}
 	}
 
-	return DockerInspectResponse{
-		Container: &ContainerInspect{
-			State: ContainerState{
-				Status: containerJSON.State.Status,
-			},
-			NetworkSettings: NetworkSettings{
-				NetworkSettingsBase: NetworkSettingsBase{
-					Ports: containerJSON.NetworkSettings.Ports,
-				},
-			},
-		},
+	// State and NetworkSettings are pointers in the Docker API and may be nil
+	// for containers that are not fully initialized.
+	inspect := &ContainerInspect{}
+	if containerJSON.State != nil {
+		inspect.State.Status = containerJSON.State.Status
 	}
+	if containerJSON.NetworkSettings != nil {
+		inspect.NetworkSettings.NetworkSettingsBase.Ports = containerJSON.NetworkSettings.Ports
+	}
+
+	return DockerInspectResponse{Container: inspect}
 }
