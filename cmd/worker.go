@@ -2,8 +2,13 @@ package cmd
 
 import (
 	"birdman/worker"
+	"context"
 	"fmt"
 	"log"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/spf13/cobra"
@@ -29,13 +34,34 @@ The worker runs tasks and responds to the manager's requests about task state.`,
 		name, _ := cmd.Flags().GetString("name")
 		dbType, _ := cmd.Flags().GetString("dbtype")
 
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+
 		log.Println("Starting worker.")
 		w := worker.New(name, dbType)
 		api := worker.Api{Address: host, Port: port, Worker: w}
-		go w.RunTasks()
-		go w.CollectStats()
-		go w.UpdateTasks()
+
+		go w.RunTasks(ctx)
+		go w.CollectStats(ctx)
+		go w.UpdateTasks(ctx)
+
+		errCh := make(chan error, 1)
+		go func() { errCh <- api.Start() }()
+
 		log.Printf("Starting worker API on http://%s:%d", host, port)
-		api.Start()
+		select {
+		case <-ctx.Done():
+			log.Println("Shutting down worker")
+		case err := <-errCh:
+			if err != nil {
+				log.Fatalf("Worker API failed: %v", err)
+			}
+		}
+
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := api.Shutdown(shutdownCtx); err != nil {
+			log.Printf("Worker shutdown failed: %v", err)
+		}
 	},
 }

@@ -2,7 +2,12 @@ package cmd
 
 import (
 	"birdman/manager"
+	"context"
 	"log"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -30,17 +35,38 @@ The manager controls the orchestration system and is responsible for:
 		host, _ := cmd.Flags().GetString("host")
 		port, _ := cmd.Flags().GetInt("port")
 		workers, _ := cmd.Flags().GetStringSlice("workers")
-		scheduler, _ := cmd.Flags().GetString("scheduler")
+		schedulerType, _ := cmd.Flags().GetString("scheduler")
 		dbType, _ := cmd.Flags().GetString("dbType")
 
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+
 		log.Println("Starting manager.")
-		m := manager.New(workers, scheduler, dbType)
+		m := manager.New(workers, schedulerType, dbType)
 		api := manager.Api{Address: host, Port: port, Manager: m}
-		go m.ProcessTasks()
-		go m.UpdateTasks()
-		go m.DoHealthChecks()
-		go m.UpdateNodeStats()
+
+		go m.ProcessTasks(ctx)
+		go m.UpdateTasks(ctx)
+		go m.DoHealthChecks(ctx)
+		go m.UpdateNodeStats(ctx)
+
+		errCh := make(chan error, 1)
+		go func() { errCh <- api.Start() }()
+
 		log.Printf("Starting manager API on http://%s:%d", host, port)
-		api.Start()
+		select {
+		case <-ctx.Done():
+			log.Println("Shutting down manager")
+		case err := <-errCh:
+			if err != nil {
+				log.Fatalf("Manager API failed: %v", err)
+			}
+		}
+
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := api.Shutdown(shutdownCtx); err != nil {
+			log.Printf("Manager shutdown failed: %v", err)
+		}
 	},
 }

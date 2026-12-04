@@ -1,9 +1,11 @@
 package worker
 
 import (
+	"context"
+	"errors"
 	"fmt"
-	"log"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -18,6 +20,7 @@ type Api struct {
 	Port    int
 	Worker  *Worker
 	Router  *chi.Mux
+	Server  *http.Server
 }
 
 func (a *Api) initRouter() {
@@ -35,11 +38,28 @@ func (a *Api) initRouter() {
 	})
 }
 
-func (a *Api) Start() {
+// Start runs the worker HTTP server. It blocks until the server is shut down
+// or fails to start.
+func (a *Api) Start() error {
 	a.initRouter()
-	addr := fmt.Sprintf("%s:%d", a.Address, a.Port)
-	log.Printf("Starting worker API on http://%s", addr)
-	if err := http.ListenAndServe(addr, a.Router); err != nil {
-		log.Fatalf("ListenAndServe: %v", err)
+	a.Server = &http.Server{
+		Addr:              fmt.Sprintf("%s:%d", a.Address, a.Port),
+		Handler:           a.Router,
+		ReadHeaderTimeout: 10 * time.Second,
+		WriteTimeout:      15 * time.Second,
+		IdleTimeout:       120 * time.Second,
 	}
+
+	if err := a.Server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return fmt.Errorf("listen and serve: %w", err)
+	}
+	return nil
+}
+
+// Shutdown gracefully stops the HTTP server.
+func (a *Api) Shutdown(ctx context.Context) error {
+	if a.Server == nil {
+		return nil
+	}
+	return a.Server.Shutdown(ctx)
 }
