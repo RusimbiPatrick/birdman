@@ -252,19 +252,24 @@ func (w *Worker) updateTasks() {
 		if t.State == task.Running {
 			resp := w.InspectTask(*t)
 			if resp.Error != nil {
-				fmt.Printf("ERROR: %v", resp.Error)
+				log.Printf("Error inspecting task %s: %v", t.ID, resp.Error)
+				t.State = task.Failed
+				w.Db.Put(t.ID.String(), t)
+				continue
 			}
 
 			if resp.Container == nil {
 				log.Printf("No container for running task %s", t.ID)
 				t.State = task.Failed
 				w.Db.Put(t.ID.String(), t)
+				continue
 			}
 
-			if resp.Container.State.Status == "exited" {
+			if resp.Container.State.Status != "running" {
 				log.Printf("Container for task %s in non-running state %s", t.ID, resp.Container.State.Status)
 				t.State = task.Failed
 				w.Db.Put(t.ID.String(), t)
+				continue
 			}
 
 			// task is running, update exposed ports
