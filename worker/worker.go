@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"time"
 
+	"github.com/docker/go-connections/nat"
 	"github.com/golang-collections/collections/queue"
 
 	"birdman/stats"
@@ -273,15 +275,30 @@ func (w *Worker) updateTasks() {
 				continue
 			}
 
-			// task is running, update exposed ports
-			hostPorts := make(map[string]string)
-			for port, bindings := range resp.Container.NetworkSettings.NetworkSettingsBase.Ports {
-				for _, binding := range bindings {
-					hostPorts[string(port)] = binding.HostIP + ":" + binding.HostPort
-				}
-			}
-			t.HostPorts = hostPorts
+			// Task is running; record host port bindings.
+			t.HostPorts = hostPortsFromBindings(resp.Container.NetworkSettings.NetworkSettingsBase.Ports)
 			w.Db.Put(t.ID.String(), t)
 		}
 	}
+}
+
+// hostPortsFromBindings converts Docker port bindings into the task's
+// HostPorts map. Docker publishes both IPv4 (0.0.0.0) and IPv6 (::) bindings,
+// so prefer IPv4 to keep the reported address usable by the manager.
+func hostPortsFromBindings(ports nat.PortMap) map[string]string {
+	hostPorts := make(map[string]string)
+	for port, bindings := range ports {
+		if len(bindings) == 0 {
+			continue
+		}
+		binding := bindings[0]
+		for _, b := range bindings {
+			if b.HostIP != "::" {
+				binding = b
+				break
+			}
+		}
+		hostPorts[string(port)] = net.JoinHostPort(binding.HostIP, binding.HostPort)
+	}
+	return hostPorts
 }

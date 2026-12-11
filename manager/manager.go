@@ -12,8 +12,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/golang-collections/collections/queue"
@@ -256,7 +256,15 @@ func (m *Manager) restartTask(t *task.Task) {
 
 func getHostPort(ports map[string]string) *string {
 	for _, hostPort := range ports {
-		port := hostPort
+		// HostPorts values are stored as "host:port" (see worker.updateTasks).
+		// The manager only needs the port because it dials the worker's host.
+		_, port, err := net.SplitHostPort(hostPort)
+		if err != nil {
+			port = hostPort
+		}
+		if port == "" {
+			continue
+		}
 		return &port
 	}
 	return nil
@@ -267,12 +275,15 @@ func (m *Manager) checkTaskHealth(t task.Task) error {
 
 	w := m.TaskWorkerMap[t.ID]
 	hostPort := getHostPort(t.HostPorts)
-	worker := strings.Split(w, ":")
 	if hostPort == nil {
 		log.Printf("Have not collected task %s host port yet. Skipping.\n", t.ID)
 		return nil
 	}
-	url := fmt.Sprintf("http://%s:%s%s", worker[0], *hostPort, t.HealthCheck)
+	workerHost := w
+	if host, _, err := net.SplitHostPort(w); err == nil {
+		workerHost = host
+	}
+	url := fmt.Sprintf("http://%s%s", net.JoinHostPort(workerHost, *hostPort), t.HealthCheck)
 	log.Printf("Calling health check for task %s: %s\n", t.ID, url)
 	resp, err := http.Get(url)
 	if err != nil {

@@ -8,6 +8,7 @@ import (
 	"birdman/worker"
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -203,5 +204,67 @@ func TestSendWorkRecoversAfterRetry(t *testing.T) {
 	}
 	if got := persistedTask(t, m, te.Task.ID).State; got != task.Scheduled {
 		t.Errorf("persisted state = %v, want Scheduled", got)
+	}
+}
+
+func TestGetHostPort(t *testing.T) {
+	tests := []struct {
+		name  string
+		ports map[string]string
+		want  string
+	}{
+		{name: "ipv4 binding", ports: map[string]string{"80/tcp": "0.0.0.0:32768"}, want: "32768"},
+		{name: "ipv6 binding", ports: map[string]string{"80/tcp": "[::]:32768"}, want: "32768"},
+		{name: "bare port", ports: map[string]string{"80/tcp": "32768"}, want: "32768"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := getHostPort(tt.ports)
+			if got == nil {
+				t.Fatalf("getHostPort(%v) = nil, want %q", tt.ports, tt.want)
+			}
+			if *got != tt.want {
+				t.Errorf("getHostPort(%v) = %q, want %q", tt.ports, *got, tt.want)
+			}
+		})
+	}
+
+	if got := getHostPort(nil); got != nil {
+		t.Errorf("getHostPort(nil) = %q, want nil", *got)
+	}
+}
+
+func TestCheckTaskHealthUsesWorkerHostAndPort(t *testing.T) {
+	var gotPath string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	_, port, err := net.SplitHostPort(strings.TrimPrefix(srv.URL, "http://"))
+	if err != nil {
+		t.Fatalf("parsing test server address: %v", err)
+	}
+
+	for _, hostIP := range []string{"0.0.0.0", "[::]"} {
+		t.Run(hostIP, func(t *testing.T) {
+			gotPath = ""
+			m := newTestManager(nil)
+			taskID := uuid.New()
+			m.TaskWorkerMap[taskID] = "127.0.0.1:5556"
+			taskToCheck := task.Task{
+				ID:          taskID,
+				HealthCheck: "/health",
+				HostPorts:   map[string]string{"80/tcp": hostIP + ":" + port},
+			}
+
+			if err := m.checkTaskHealth(taskToCheck); err != nil {
+				t.Fatalf("checkTaskHealth returned error: %v", err)
+			}
+			if gotPath != "/health" {
+				t.Errorf("health check path = %q, want /health", gotPath)
+			}
+		})
 	}
 }
