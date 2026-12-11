@@ -181,6 +181,7 @@ func (w *Worker) StartTask(t task.Task) task.DockerResult {
 	}
 
 	t.ContainerID = result.ContainerId
+	t.StartTime = time.Now().UTC()
 	t.State = task.Running
 	w.Db.Put(t.ID.String(), &t)
 
