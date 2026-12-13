@@ -1,0 +1,18 @@
+{
+  "name": "web",
+  "replicas": 2,
+  "template": {
+    "name": "web",
+    "image": "strm/helloworld-http",
+    "cpu": 0.25,
+    "memory": 64,
+    "disk": 1,
+    "exposedPorts": {
+      "80/tcp": {}
+    },
+    "healthCheck": "/",
+    "labels": {
+      "app": "web"
+    }
+  }
+}

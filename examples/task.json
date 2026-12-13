@@ -1,0 +1,17 @@
+{
+  "id": "00000000-0000-0000-0000-000000000001",
+  "state": 0,
+  "timestamp": "2026-01-01T00:00:00Z",
+  "task": {
+    "id": "00000000-0000-0000-0000-000000000001",
+    "name": "oneshot",
+    "image": "strm/helloworld-http",
+    "cpu": 0.1,
+    "memory": 32,
+    "disk": 1,
+    "exposedPorts": {
+      "80/tcp": {}
+    },
+    "healthCheck": "/"
+  }
+}
