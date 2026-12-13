@@ -1,14 +1,11 @@
 package cmd
 
 import (
-	"bytes"
-	"errors"
+	"birdman/task"
+	"encoding/json"
 	"fmt"
-	"io/fs"
 	"log"
-	"net/http"
 	"os"
-	"path/filepath"
 
 	"github.com/spf13/cobra"
 )
@@ -16,54 +13,34 @@ import (
 func init() {
 	rootCmd.AddCommand(runCmd)
 	runCmd.Flags().StringP("manager", "m", "localhost:5555", "Manager to talk to")
-	runCmd.Flags().StringP("filename", "f", "task.json", "Task specification file")
-}
-
-func fileExists(filename string) bool {
-	_, err := os.Stat(filename)
-
-	return !errors.Is(err, fs.ErrNotExist)
+	runCmd.Flags().StringP("filename", "f", "", "Task specification file (required)")
+	_ = runCmd.MarkFlagRequired("filename")
 }
 
 var runCmd = &cobra.Command{
 	Use:   "run",
-	Short: "Run a new task.",
+	Short: "Submit a standalone task.",
 	Long: `birdman run command.
 
-The run command starts a new task.`,
+The run command submits a one-off task to the manager. If the task later fails,
+the manager retries it up to three times. Use apply for long-running,
+replica-managed workloads.`,
 	Run: func(cmd *cobra.Command, args []string) {
 		manager, _ := cmd.Flags().GetString("manager")
-		// TODO add check to verify file exists and exit if not
 		filename, _ := cmd.Flags().GetString("filename")
-
-		fullFilePath, err := filepath.Abs(filename)
-		if err != nil {
-			log.Fatal(err)
-		}
-
-		if !fileExists(fullFilePath) {
-			log.Fatalf("File %s does not exist.", filename)
-		}
-
-		log.Printf("Using manager: %v\n", manager)
-		log.Printf("Using file: %v\n", fullFilePath)
 
 		data, err := os.ReadFile(filename)
 		if err != nil {
-			log.Fatalf("Unable to read file %s: %v", filename, err)
+			log.Fatalf("Error reading %s: %v", filename, err)
 		}
-
-		url := fmt.Sprintf("http://%s/tasks", manager)
-		resp, err := http.Post(url, "application/json", bytes.NewBuffer(data))
+		body, err := apiRequest(manager, "POST", "/tasks", data)
 		if err != nil {
-			log.Fatalf("Error connecting to manager %s: %v", manager, err)
+			log.Fatalf("Error submitting task: %v", err)
 		}
-		defer resp.Body.Close()
-
-		if resp.StatusCode != http.StatusCreated {
-			log.Fatalf("Error sending request: status %d", resp.StatusCode)
+		var created task.Task
+		if err := json.Unmarshal(body, &created); err != nil {
+			log.Fatalf("Error decoding response: %v", err)
 		}
-
-		log.Println("Successfully sent task request to manager")
+		fmt.Printf("task/%s submitted (%s)\n", created.Name, created.ID)
 	},
 }
