@@ -28,11 +28,11 @@ func (s State) String() string {
 }
 
 var stateTransitionMap = map[State][]State{
-	Pending:   []State{Scheduled},
-	Scheduled: []State{Scheduled, Running, Failed},
+	Pending:   []State{Scheduled, Completed},
+	Scheduled: []State{Scheduled, Running, Failed, Completed},
 	Running:   []State{Running, Completed, Failed, Scheduled},
 	Completed: []State{},
-	Failed:    []State{Scheduled},
+	Failed:    []State{Scheduled, Completed},
 }
 
 func Contains(states []State, state State) bool {

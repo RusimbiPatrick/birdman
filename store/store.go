@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"sync"
 
 	"github.com/boltdb/bolt"
 )
@@ -18,6 +19,7 @@ type Store interface {
 }
 
 type InMemoryTaskStore struct {
+	mu sync.RWMutex
 	Db map[string]*task.Task
 }
 
@@ -32,32 +34,43 @@ func (i *InMemoryTaskStore) Put(key string, value interface{}) error {
 	if !ok {
 		return fmt.Errorf("value %v is not a task.Task type", value)
 	}
-	i.Db[key] = t
+	copy := *t
+	i.mu.Lock()
+	i.Db[key] = &copy
+	i.mu.Unlock()
 	return nil
 }
 
 func (i *InMemoryTaskStore) Get(key string) (interface{}, error) {
+	i.mu.RLock()
 	t, ok := i.Db[key]
+	i.mu.RUnlock()
 	if !ok {
 		return nil, fmt.Errorf("task with key %s does not exist", key)
 	}
-
-	return t, nil
+	copy := *t
+	return &copy, nil
 }
 
 func (i *InMemoryTaskStore) List() (interface{}, error) {
-	tasks := make([]*task.Task, 0)
+	i.mu.RLock()
+	defer i.mu.RUnlock()
+	tasks := make([]*task.Task, 0, len(i.Db))
 	for _, t := range i.Db {
-		tasks = append(tasks, t)
+		copy := *t
+		tasks = append(tasks, &copy)
 	}
 	return tasks, nil
 }
 
 func (i *InMemoryTaskStore) Count() (int, error) {
+	i.mu.RLock()
+	defer i.mu.RUnlock()
 	return len(i.Db), nil
 }
 
 type InMemoryTaskEventStore struct {
+	mu sync.RWMutex
 	Db map[string]*task.TaskEvent
 }
 
@@ -72,28 +85,38 @@ func (i *InMemoryTaskEventStore) Put(key string, value interface{}) error {
 	if !ok {
 		return fmt.Errorf("value %v is not a task.TaskEvent type", value)
 	}
-	i.Db[key] = e
+	copy := *e
+	i.mu.Lock()
+	i.Db[key] = &copy
+	i.mu.Unlock()
 	return nil
 }
 
 func (i *InMemoryTaskEventStore) Get(key string) (interface{}, error) {
+	i.mu.RLock()
 	e, ok := i.Db[key]
+	i.mu.RUnlock()
 	if !ok {
 		return nil, fmt.Errorf("task event with key %s does not exist", key)
 	}
-
-	return e, nil
+	copy := *e
+	return &copy, nil
 }
 
 func (i *InMemoryTaskEventStore) List() (interface{}, error) {
-	events := make([]*task.TaskEvent, 0)
+	i.mu.RLock()
+	defer i.mu.RUnlock()
+	events := make([]*task.TaskEvent, 0, len(i.Db))
 	for _, e := range i.Db {
-		events = append(events, e)
+		copy := *e
+		events = append(events, &copy)
 	}
 	return events, nil
 }
 
 func (i *InMemoryTaskEventStore) Count() (int, error) {
+	i.mu.RLock()
+	defer i.mu.RUnlock()
 	return len(i.Db), nil
 }
 

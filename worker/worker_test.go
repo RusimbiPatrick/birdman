@@ -10,7 +10,7 @@ import (
 )
 
 func TestWorkerLoopsStopOnContextCancellation(t *testing.T) {
-	w := New("test-worker", "memory")
+	w := New("test-worker", "127.0.0.1:5556", "", nil, "memory")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
@@ -18,6 +18,7 @@ func TestWorkerLoopsStopOnContextCancellation(t *testing.T) {
 		"RunTasks":     w.RunTasks,
 		"CollectStats": w.CollectStats,
 		"UpdateTasks":  w.UpdateTasks,
+		"Heartbeat":    w.Heartbeat,
 	}
 	for name, loop := range loops {
 		t.Run(name, func(t *testing.T) {

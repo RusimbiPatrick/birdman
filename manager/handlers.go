@@ -1,16 +1,33 @@
 package manager
 
 import (
+	"birdman/deployment"
+	"birdman/node"
 	"birdman/task"
 	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )
+
+func writeJSON(w http.ResponseWriter, status int, value interface{}) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if value != nil {
+		if err := json.NewEncoder(w).Encode(value); err != nil {
+			log.Printf("error encoding response: %v", err)
+		}
+	}
+}
+
+func writeError(w http.ResponseWriter, status int, format string, args ...interface{}) {
+	msg := fmt.Sprintf(format, args...)
+	log.Println(msg)
+	writeJSON(w, status, ErrResponse{HTTPStatusCode: status, Message: msg})
+}
 
 func (a *Api) StartTaskHandler(w http.ResponseWriter, r *http.Request) {
 	d := json.NewDecoder(r.Body)
@@ -18,76 +35,114 @@ func (a *Api) StartTaskHandler(w http.ResponseWriter, r *http.Request) {
 
 	te := task.TaskEvent{}
 	if err := d.Decode(&te); err != nil {
-		msg := fmt.Sprintf("Error unmarshalling body: %v", err)
-		log.Println(msg)
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusBadRequest)
-		json.NewEncoder(w).Encode(ErrResponse{
-			HTTPStatusCode: http.StatusBadRequest,
-			Message:        msg,
-		})
+		writeError(w, http.StatusBadRequest, "Error unmarshalling body: %v", err)
 		return
 	}
-
-	a.Manager.AddTask(te)
+	te, err := a.Manager.SubmitTask(te)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "Error submitting task: %v", err)
+		return
+	}
 	log.Printf("Added task %v", te.Task.ID)
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(te.Task)
+	writeJSON(w, http.StatusCreated, te.Task)
 }
 
 func (a *Api) GetTasksHandler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(a.Manager.GetTasks())
+	writeJSON(w, http.StatusOK, a.Manager.GetTasks())
+}
+
+func (a *Api) GetTaskHandler(w http.ResponseWriter, r *http.Request) {
+	taskID := chi.URLParam(r, "taskID")
+	tID, err := uuid.Parse(taskID)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid taskID %q: %v", taskID, err)
+		return
+	}
+	stored, err := a.Manager.TaskDb.Get(tID.String())
+	if err != nil {
+		writeError(w, http.StatusNotFound, "No task with ID %v found", tID)
+		return
+	}
+	writeJSON(w, http.StatusOK, stored)
 }
 
 func (a *Api) StopTaskHandler(w http.ResponseWriter, r *http.Request) {
 	taskID := chi.URLParam(r, "taskID")
-	if taskID == "" {
-		log.Printf("No taskID passed in request")
-		w.WriteHeader(http.StatusBadRequest)
-		return
-	}
-
 	tID, err := uuid.Parse(taskID)
 	if err != nil {
-		log.Printf("Invalid taskID %q: %v", taskID, err)
-		w.WriteHeader(http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, "Invalid taskID %q: %v", taskID, err)
 		return
 	}
-
-	taskToStop, err := a.Manager.TaskDb.Get(tID.String())
-	if err != nil {
-		log.Printf("No task with ID %v found", tID)
-		w.WriteHeader(http.StatusNotFound)
+	if err := a.Manager.StopTask(tID); err != nil {
+		writeError(w, http.StatusNotFound, "No task with ID %v found: %v", tID, err)
 		return
 	}
-
-	taskPtr, ok := taskToStop.(*task.Task)
-	if !ok {
-		log.Printf("Stored value for %v is not a *task.Task", tID)
-		w.WriteHeader(http.StatusInternalServerError)
-		return
-	}
-
-	te := task.TaskEvent{
-		ID:        uuid.New(),
-		State:     task.Completed,
-		Timestamp: time.Now(),
-	}
-	// Copy the struct value so we do not mutate the task stored in the datastore.
-	taskCopy := *taskPtr
-	taskCopy.State = task.Completed
-	te.Task = taskCopy
-	a.Manager.AddTask(te)
-
-	log.Printf("Added task event %v to stop task %v", te.ID, taskCopy.ID)
+	log.Printf("Added stop request for task %v", tID)
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (a *Api) GetNodesHandler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(a.Manager.WorkerNodes)
+	writeJSON(w, http.StatusOK, a.Manager.GetNodes())
+}
+
+func (a *Api) HeartbeatHandler(w http.ResponseWriter, r *http.Request) {
+	d := json.NewDecoder(r.Body)
+	d.DisallowUnknownFields()
+	hb := node.Heartbeat{}
+	if err := d.Decode(&hb); err != nil {
+		writeError(w, http.StatusBadRequest, "Error unmarshalling heartbeat: %v", err)
+		return
+	}
+	if err := a.Manager.RegisterNode(hb); err != nil {
+		writeError(w, http.StatusBadRequest, "Error registering node: %v", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *Api) CreateDeploymentHandler(w http.ResponseWriter, r *http.Request) {
+	d := json.NewDecoder(r.Body)
+	d.DisallowUnknownFields()
+	dep := deployment.Deployment{}
+	if err := d.Decode(&dep); err != nil {
+		writeError(w, http.StatusBadRequest, "Error unmarshalling deployment: %v", err)
+		return
+	}
+	if err := a.Manager.SubmitDeployment(&dep); err != nil {
+		writeError(w, http.StatusBadRequest, "Error submitting deployment: %v", err)
+		return
+	}
+	view, err := a.Manager.GetDeploymentView(dep.Name)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Error reading deployment: %v", err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, view)
+}
+
+func (a *Api) GetDeploymentsHandler(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, a.Manager.GetDeployments())
+}
+
+func (a *Api) GetDeploymentHandler(w http.ResponseWriter, r *http.Request) {
+	name := chi.URLParam(r, "name")
+	view, err := a.Manager.GetDeploymentView(name)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "No deployment %q found", name)
+		return
+	}
+	writeJSON(w, http.StatusOK, view)
+}
+
+func (a *Api) DeleteDeploymentHandler(w http.ResponseWriter, r *http.Request) {
+	name := chi.URLParam(r, "name")
+	if err := a.Manager.DeleteDeployment(name); err != nil {
+		writeError(w, http.StatusNotFound, "No deployment %q found: %v", name, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *Api) HealthHandler(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
